@@ -261,7 +261,7 @@ MIT
 
 - [GitHub 仓库](https://github.com/Serendipity-00/Pytorch-CNN-Classifier)
 - [V0.1 分支 (最小闭环)](https://github.com/Serendipity-00/Pytorch-CNN-Classifier/tree/v0.1-mnist)
-- [V1.0 分支 (工程化基座)](https://github.com/Serendipity-00/Pytorch-CNN-Classifier/tree/v1.0-config)
+- [V1.0 分支 (工程化基座)](https://github.com/Serendipity-00/Pytorch-CNN-Classifier/tree/v1.0-splitConfigs)
 
 ---
 
