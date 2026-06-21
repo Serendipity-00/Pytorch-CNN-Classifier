@@ -1,0 +1,28 @@
+# ========== 基础配置文件 ==========
+# 所有实验的公共配置，具体实验可在此基础上覆盖
+
+# -------- 数据配置 --------
+data:
+  root: "./data/"
+  dataset: "MNIST"          # 支持 MNIST, CIFAR10 等
+  num_classes: 10
+  batch_size: 64
+  num_workers: 0            # Windows 下建议 0，Linux 可调大
+
+# -------- 模型配置 --------
+model:
+  name: "SimpleCNN"         # 模型名称，对应 models/ 中的类名
+  # 不同模型有不同参数，放在各自配置文件中
+
+# -------- 训练配置 --------
+train:
+  epochs: 5
+  learning_rate: 0.001
+  random_seed: 42
+  device: "auto"            # auto / cuda / cpu
+
+# -------- 日志配置 --------
+logging:
+  level: "INFO"
+  log_to_file: true
+  log_to_console: true

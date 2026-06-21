@@ -1,0 +1,27 @@
+# ========== ResNet18 训练配置（以 CIFAR-10 为例） ==========
+# 相比 SimpleCNN，ResNet18 更深，需要更精细的超参数调优
+
+# -------- 数据配置 --------
+data:
+  root: "./data/CIFAR10"
+  dataset: "CIFAR10"            # 推荐使用 CIFAR-10 彩色图，发挥 ResNet 优势
+  num_classes: 10
+  batch_size: 64                # 8GB 显存下建议 64-128，视显存可调
+  num_workers: 0                # Windows 下保持 0，Linux 可设为 4
+
+# -------- 模型配置 --------
+model:
+  name: "ResNet18"              # 对应 models/__init__.py 中的注册名称
+  # 注：若想测试 MNIST，可将 dataset 改为 MNIST，模型会自动适配单通道输入
+
+# -------- 训练配置 --------
+train:
+  epochs: 20                    # ResNet 收敛较慢，适当增加轮数
+  learning_rate: 0.001          # 可搭配学习率调度器（V1.5 将支持）
+  random_seed: 42
+  device: "auto"                # 自动检测 GPU
+
+# -------- 日志配置 --------
+logging:
+  level: "INFO"
+  log_to_console: true

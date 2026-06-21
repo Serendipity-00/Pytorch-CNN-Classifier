@@ -1,0 +1,19 @@
+# ========== SimpleCNN 专用配置 ==========
+# 继承 base.yaml 的公共配置，仅覆盖需要修改的字段
+
+data:
+  dataset: "MNIST"
+  batch_size: 64
+
+model:
+  name: "SimpleCNN"
+
+train:
+  epochs: 5
+  learning_rate: 0.001
+  random_seed: 42
+  device: "auto"
+
+logging:
+  level: "INFO"
+  log_to_console: true
