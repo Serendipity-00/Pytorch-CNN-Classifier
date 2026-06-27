@@ -3,6 +3,7 @@ import yaml
 import shutil
 from datetime import datetime
 from typing import Dict, Any
+import argparse
 
 
 def load_config(config_path: str) -> Dict[str, Any]:
@@ -76,3 +77,56 @@ def merge_config(base_config: Dict, override_config: Dict = None) -> Dict:
         else:
             result[key] = value
     return result   
+
+# ========== V1.5 扩展 ==========
+# 在原有基础上新增以下函数
+
+def merge_config_with_cli(
+    config: Dict[str, Any],
+    cli_args: argparse.Namespace
+) -> Dict[str, Any]:
+    """
+    合并 YAML 配置与命令行参数
+    
+    命令行参数优先级高于 YAML 配置
+    
+    Args:
+        config: YAML 加载的配置字典
+        cli_args: argparse 解析的命令行参数
+    
+    Returns:
+        dict: 合并后的配置
+    """
+    result = config.copy()
+    
+    # 命令行覆盖
+    if hasattr(cli_args, 'override') and cli_args.override:
+        for item in cli_args.override:
+            if '=' not in item:
+                continue
+            key, value = item.split('=', 1)
+            # 支持点号分隔的多级键，如 "data.batch_size"
+            keys = key.split('.')
+            target = result
+            for k in keys[:-1]:
+                if k not in target:
+                    target[k] = {}
+                target = target[k]
+            # 类型转换
+            target[keys[-1]] = _parse_cli_value(value)
+    
+    return result
+
+
+def _parse_cli_value(value: str):
+    """解析命令行参数值，自动转换类型"""
+    if value.lower() == 'true':
+        return True
+    if value.lower() == 'false':
+        return False
+    if value.isdigit():
+        return int(value)
+    try:
+        return float(value)
+    except ValueError:
+        return value

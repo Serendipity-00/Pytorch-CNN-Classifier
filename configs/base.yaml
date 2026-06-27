@@ -1,28 +1,42 @@
 # ========== 基础配置文件 ==========
-# 所有实验的公共配置，具体实验可在此基础上覆盖
+# V1.5 扩展：新增 数据增强、学习率调度、早停 相关配置
 
 # -------- 数据配置 --------
 data:
   root: "./data/"
-  dataset: "MNIST"          # 支持 MNIST, CIFAR10 等
+  dataset: "MNIST"          # MNIST / CIFAR10
   num_classes: 10
   batch_size: 64
-  num_workers: 0            # Windows 下建议 0，Linux 可调大
+  num_workers: 0
+  # -------- V1.5 新增：数据增强 --------
+  augment:
+    enabled: false          # 是否启用数据增强
+    random_crop: 32         # RandomCrop 大小（CIFAR-10 原生 32x32）
+    horizontal_flip: 0.5    # 随机水平翻转概率
+    color_jitter: null      # 可选: [brightness, contrast, saturation, hue]
 
 # -------- 模型配置 --------
 model:
-  name: "SimpleCNN"         # 模型名称，对应 models/ 中的类名
-  # 不同模型有不同参数，放在各自配置文件中
+  name: "SimpleCNN"
 
 # -------- 训练配置 --------
 train:
   epochs: 5
   learning_rate: 0.001
   random_seed: 42
-  device: "auto"            # auto / cuda / cpu
+  device: "auto"
+  # -------- V1.5 新增：学习率调度 --------
+  scheduler:
+    type: "step"            # step / cosine / none
+    step_size: 10           # StepLR 的步长
+    gamma: 0.1              # StepLR 的衰减系数
+  # -------- V1.5 新增：早停 --------
+  early_stopping:
+    enabled: false
+    patience: 5             # 验证集精度连续 N 轮不提升则停止
+    min_delta: 0.001        # 最小提升阈值
 
 # -------- 日志配置 --------
 logging:
   level: "INFO"
-  log_to_file: true
   log_to_console: true
