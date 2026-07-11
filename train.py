@@ -1,17 +1,14 @@
 """
-PyTorch CNN Classifier - V1.5 易用性与鲁棒性
+PyTorch CNN Classifier - V2.0 高效可视化训练
 
-相比 V1.0 的改进：
-    1. 断点续训：训练中断后从 checkpoint 恢复
-    2. 数据增强：集成 RandomCrop、HorizontalFlip、ColorJitter
-    3. 学习率调度：支持 StepLR 和 CosineAnnealingLR
-    4. 早停（Early Stopping）：验证集不提升时自动停止
-    5. 独立测试脚本：`test.py` 用于加载模型评估
-    6. 命令行参数：支持 --resume、--test 等模式
+相比 V1.5 的改进：
+    1. 修复 --override 参数无法覆盖嵌套配置的 bug
+    2. TensorBoard 可视化：实时记录 loss/acc/lr 曲线
+    3. 混合精度训练 (AMP)：降低显存占用，提升训练速度
+    4. 修复断点续训目录复用 bug：--resume auto 正确恢复
 """
 
 import os
-import sys
 import argparse
 import torch
 import torch.nn as nn
@@ -21,8 +18,9 @@ from torchvision import datasets, transforms
 
 from models import get_model
 from utils.logger import setup_logger
-from utils.config_utils import load_config, save_config_copy, get_experiment_dir
+from utils.config_utils import load_config, save_config_copy
 from utils.checkpoint import save_checkpoint, load_checkpoint, get_latest_checkpoint
+from utils.experiment_utils import get_experiment_dir_for_resume, is_new_experiment_dir
 
 
 def set_seed(seed: int):
@@ -66,22 +64,17 @@ def get_transforms(dataset_name: str, augment_config: dict = None):
     
     # -------- V1.5 新增：数据增强 --------
     if augment_config and augment_config.get('enabled', False):
-        # 注意：数据增强放在 ToTensor 之前（对 PIL 图像操作）
         aug_list = []
         
-        # RandomCrop（CIFAR-10 常用）
         if 'random_crop' in augment_config:
             crop_size = augment_config['random_crop']
-            # CIFAR-10 原始尺寸是 32x32，padding=4 是经典配置
             aug_list.append(transforms.RandomCrop(crop_size, padding=4))
         
-        # RandomHorizontalFlip
         if 'horizontal_flip' in augment_config:
             aug_list.append(transforms.RandomHorizontalFlip(
                 p=augment_config['horizontal_flip']
             ))
         
-        # ColorJitter
         if 'color_jitter' in augment_config and augment_config['color_jitter']:
             jitter = augment_config['color_jitter']
             if isinstance(jitter, list) and len(jitter) >= 3:
@@ -92,7 +85,6 @@ def get_transforms(dataset_name: str, augment_config: dict = None):
                     hue=jitter[3] if len(jitter) > 3 else 0
                 ))
         
-        # 数据增强放在 ToTensor 之前
         train_transform = transforms.Compose(aug_list + base_train)
     else:
         train_transform = transforms.Compose(base_train)
@@ -157,10 +149,6 @@ def main():
         help="从指定的 checkpoint 恢复训练（传入路径或 'auto' 自动查找）"
     )
     parser.add_argument(
-        "--test", action="store_true",
-        help="仅测试模式（加载最佳模型在测试集上评估）"
-    )
-    parser.add_argument(
         "--override", type=str, nargs="*",
         help="命令行覆盖配置，格式: key1=value1 key2=value2"
     )
@@ -168,17 +156,10 @@ def main():
     
     # ========== 2. 加载配置 ==========
     config = load_config(args.config)
-    # 合并命令行覆盖（简化版本，完整版见 config_utils.py）
-    if args.override:
-        for item in args.override:
-            if "=" in item:
-                key, value = item.split("=", 1)
-                # 此处简化处理，实际项目中建议使用 merge_config_with_cli
-                config[key] = value
+    config = merge_config_with_cli(config, args)  # 从 config_utils 导入
     
-    # ========== 3. 创建实验目录 ==========
-    exp_dir = get_experiment_dir("./experiments")
-    save_config_copy(config, exp_dir)
+    # ========== 3. 确定实验目录（V2.0 修复：断点续训复用旧目录） ==========
+    exp_dir = get_experiment_dir_for_resume("./experiments", args.resume)
     
     # ========== 4. 初始化日志 ==========
     log_file = os.path.join(exp_dir, "training.log")
@@ -189,11 +170,42 @@ def main():
         log_to_console=config.get("logging", {}).get("log_to_console", True)
     )
     
+    # 判断是否为新目录，决定是否保存配置副本
+    if is_new_experiment_dir(exp_dir):
+        save_config_copy(config, exp_dir)
+        logger.info(f"新建实验目录: {exp_dir}")
+    else:
+        logger.info(f"复用已有实验目录: {exp_dir}")
+        # 加载已存在的配置（便于对比）
+        existing_config_path = os.path.join(exp_dir, "config.yaml")
+        if os.path.exists(existing_config_path):
+            from utils.config_utils import load_config as load_existing_config
+            existing_config = load_existing_config(existing_config_path)
+            # 检查配置是否一致（仅警告，不阻塞）
+            if existing_config != config:
+                logger.warning("当前配置与实验目录中的配置不一致，请确认是否继续")
+                # 可以选择使用已有配置还是覆盖
+                # 这里保留新配置，但保存一份副本
+                save_config_copy(config, exp_dir, suffix="new")
+    
     logger.info("=" * 60)
-    logger.info("PyTorch CNN Classifier - V1.5 训练开始")
-    logger.info(f"实验目录: {exp_dir}")
+    logger.info("PyTorch CNN Classifier - V2.0 训练开始")
     logger.info(f"配置文件: {args.config}")
     logger.info("=" * 60)
+    
+    # ========== 4.1 V2.0 新增：初始化 TensorBoard ==========
+    tb_config = config.get("logging", {}).get("tensorboard", {})
+    if tb_config.get("enabled", False):
+        try:
+            from torch.utils.tensorboard import SummaryWriter
+            tb_dir = tb_config.get("log_dir") or os.path.join(exp_dir, "tensorboard")
+            writer = SummaryWriter(log_dir=tb_dir)
+            logger.info(f"TensorBoard 日志目录: {tb_dir}")
+        except ImportError:
+            logger.warning("TensorBoard 未安装，请运行: pip install tensorboard")
+            writer = None
+    else:
+        writer = None
     
     # ========== 5. 固定随机种子 ==========
     seed = config.get("train", {}).get("random_seed", 42)
@@ -205,7 +217,7 @@ def main():
     device = get_device(device_config)
     logger.info(f"使用设备: {device}")
     
-    # ========== 7. 准备数据（V1.5：支持数据增强） ==========
+    # ========== 7. 准备数据 ==========
     data_cfg = config.get("data", {})
     dataset_name = data_cfg.get("dataset", "MNIST")
     data_root = data_cfg.get("root", "./data/")
@@ -251,35 +263,51 @@ def main():
     optimizer = optim.Adam(model.parameters(), lr=lr)
     logger.info(f"学习率: {lr}")
     
-    # V1.5 新增：学习率调度器
     scheduler_config = config.get("train", {}).get("scheduler", {})
     scheduler = get_scheduler(optimizer, scheduler_config)
     if scheduler:
         logger.info(f"学习率调度器: {scheduler_config.get('type', 'none')}")
     
-    # ========== 10. 断点续训（V1.5 新增） ==========
+    # ========== 9.1 V2.0 新增：混合精度训练 (AMP) ==========
+    use_amp = config.get("train", {}).get("use_amp", False) and device.type == 'cuda'
+    if use_amp:
+        from torch.cuda.amp import autocast, GradScaler
+        scaler = GradScaler()
+        logger.info("混合精度训练 (AMP) 已启用")
+    else:
+        scaler = None
+        if config.get("train", {}).get("use_amp", False) and device.type != 'cuda':
+            logger.warning("AMP 仅在 CUDA 设备上可用，已自动禁用")
+    
+    # ========== 10. 断点续训（V2.0 修复） ==========
     start_epoch = 1
     best_acc = 0.0
-    checkpoint_dir = exp_dir  # checkpoint 保存在实验目录下
+    checkpoint_dir = exp_dir
     
-    # 检查是否需要恢复
     resume_path = args.resume
     if resume_path == "auto":
         resume_path = get_latest_checkpoint(exp_dir)
+        if resume_path:
+            logger.info(f"自动定位到 checkpoint: {resume_path}")
+        else:
+            logger.info("未找到可恢复的 checkpoint，从头开始训练")
     
     if resume_path and os.path.exists(resume_path):
         logger.info(f"从 checkpoint 恢复训练: {resume_path}")
-        checkpoint_info = load_checkpoint(
-            resume_path, model, optimizer, device
-        )
+        checkpoint_info = load_checkpoint(resume_path, model, optimizer, device)
         start_epoch = checkpoint_info['epoch'] + 1
         best_acc = checkpoint_info.get('best_acc', 0.0)
         logger.info(f"恢复后的起始 Epoch: {start_epoch}")
         logger.info(f"恢复后的最佳准确率: {best_acc:.4f}")
+        
+        # 检查配置一致性
+        saved_config = checkpoint_info.get('config', {})
+        if saved_config and saved_config != config:
+            logger.warning("当前配置与 checkpoint 中的配置不一致，请确认是否继续")
     else:
         logger.info("从头开始训练")
     
-    # ========== 11. 早停配置（V1.5 新增） ==========
+    # ========== 11. 早停配置 ==========
     early_stop_cfg = config.get("train", {}).get("early_stopping", {})
     early_stop_enabled = early_stop_cfg.get('enabled', False)
     patience = early_stop_cfg.get('patience', 5)
@@ -301,12 +329,21 @@ def main():
         
         for images, labels in train_loader:
             images, labels = images.to(device), labels.to(device)
-            
             optimizer.zero_grad()
-            outputs = model(images)
-            loss = criterion(outputs, labels)
-            loss.backward()
-            optimizer.step()
+            
+            # V2.0: 混合精度训练
+            if use_amp:
+                with autocast():
+                    outputs = model(images)
+                    loss = criterion(outputs, labels)
+                scaler.scale(loss).backward()
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                outputs = model(images)
+                loss = criterion(outputs, labels)
+                loss.backward()
+                optimizer.step()
             
             running_loss += loss.item() * images.size(0)
             _, predicted = torch.max(outputs, 1)
@@ -351,25 +388,37 @@ def main():
             f"LR: {current_lr:.6f}"
         )
         
-        # ----- 保存最新 checkpoint（V1.5 新增） -----
+        # ----- V2.0: TensorBoard 记录 -----
+        if writer:
+            writer.add_scalar('Loss/Train', epoch_loss, epoch)
+            writer.add_scalar('Loss/Test', test_loss, epoch)
+            writer.add_scalar('Acc/Train', epoch_acc, epoch)
+            writer.add_scalar('Acc/Test', test_acc, epoch)
+            writer.add_scalar('LR', current_lr, epoch)
+            # 记录模型图（仅第一次）
+            if epoch == start_epoch:
+                try:
+                    dummy_input = torch.randn(1, 3, 32, 32).to(device)
+                    writer.add_graph(model, dummy_input)
+                except Exception as e:
+                    logger.debug(f"模型图记录失败: {e}")
+        
+        # ----- 保存最新 checkpoint -----
         last_ckpt_path = os.path.join(checkpoint_dir, "checkpoint_last.pth")
-        save_checkpoint(
-            model, optimizer, epoch, best_acc, config, last_ckpt_path, is_best=False
-        )
+        save_checkpoint(model, optimizer, epoch, best_acc, config, last_ckpt_path, is_best=False)
+        logger.debug(f"Checkpoint 已保存: {last_ckpt_path}")
         
         # ----- 保存最佳模型 -----
-        if test_acc > best_acc:
+        if test_acc > best_acc + min_delta:
             best_acc = test_acc
             best_ckpt_path = os.path.join(checkpoint_dir, "checkpoint_best.pth")
-            save_checkpoint(
-                model, optimizer, epoch, best_acc, config, best_ckpt_path, is_best=True
-            )
+            save_checkpoint(model, optimizer, epoch, best_acc, config, best_ckpt_path, is_best=True)
             # 同时保存一份不带优化器状态的纯权重文件（兼容 V1.0）
             torch.save(model.state_dict(), os.path.join(checkpoint_dir, "best_model.pth"))
             logger.info(f"  -> 新最佳模型已保存 (Acc: {best_acc:.4f})")
-            counter = 0  # 重置早停计数器
+            counter = 0
         else:
-            # ----- 早停检查（V1.5 新增） -----
+            # ----- 早停检查 -----
             if early_stop_enabled:
                 counter += 1
                 if counter >= patience:
@@ -377,11 +426,18 @@ def main():
                     break
     
     # ========== 13. 训练完成 ==========
+    if writer:
+        writer.close()
+    
     logger.info("-" * 60)
     logger.info(f"训练完成！最佳验证准确率: {best_acc:.4f}")
     logger.info(f"模型保存路径: {checkpoint_dir}")
     logger.info(f"日志保存路径: {log_file}")
     logger.info("=" * 60)
+
+
+# 导入 merge_config_with_cli（避免循环导入）
+from utils.config_utils import merge_config_with_cli
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 """
-断点续训工具模块（V1.5 新增）
+断点续训工具模块（V1.5 新增，V2.0 修复 auto 查找逻辑）
 
 功能：
     1. 保存 checkpoint（模型权重 + 优化器状态 + 训练进度）
@@ -9,7 +9,7 @@
 
 import os
 import torch
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 
 def save_checkpoint(
@@ -82,15 +82,62 @@ def load_checkpoint(
 
 def get_latest_checkpoint(exp_dir: str) -> Optional[str]:
     """
-    获取实验目录下最新的 checkpoint
-    
+    获取实验目录下最新的 checkpoint（V2.0 增强）
+
+    查找优先级：
+        1. checkpoint_last.pth（最新的训练状态）
+        2. checkpoint_best.pth（最佳模型）
+        3. 任何以 checkpoint_ 开头的 .pth 文件（按修改时间排序）
+
     Args:
         exp_dir: 实验目录路径
-    
+
     Returns:
         str: checkpoint 路径，如果不存在则返回 None
     """
+    if not os.path.exists(exp_dir) or not os.path.isdir(exp_dir):
+        return None
+    
+    # 优先查找 checkpoint_last.pth
     last_path = os.path.join(exp_dir, 'checkpoint_last.pth')
     if os.path.exists(last_path):
         return last_path
+    
+    # 其次查找 checkpoint_best.pth
+    best_path = os.path.join(exp_dir, 'checkpoint_best.pth')
+    if os.path.exists(best_path):
+        return best_path
+    
+    # 最后查找所有 checkpoint_*.pth 文件，按修改时间排序
+    try:
+        checkpoint_files: List[str] = []
+        for f in os.listdir(exp_dir):
+            if f.startswith('checkpoint_') and f.endswith('.pth'):
+                full_path = os.path.join(exp_dir, f)
+                if os.path.isfile(full_path):
+                    checkpoint_files.append(full_path)
+        
+        if checkpoint_files:
+            # 按修改时间降序排列（最新的在前）
+            checkpoint_files.sort(
+                key=lambda f: os.path.getmtime(f),
+                reverse=True
+            )
+            return checkpoint_files[0]
+    except (PermissionError, OSError):
+        pass
+    
     return None
+
+
+def has_checkpoint(exp_dir: str) -> bool:
+    """
+    检查实验目录下是否存在任何 checkpoint
+
+    Args:
+        exp_dir: 实验目录路径
+
+    Returns:
+        bool: 是否存在 checkpoint
+    """
+    return get_latest_checkpoint(exp_dir) is not None

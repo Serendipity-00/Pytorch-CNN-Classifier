@@ -1,5 +1,5 @@
 # ========== ResNet18 + 数据增强 配置 ==========
-# 专门用于解决 CIFAR-10 过拟合问题
+# V2.0 扩展：新增 TensorBoard、混合精度训练
 
 data:
   root: "./data/CIFAR10"
@@ -11,7 +11,7 @@ data:
     enabled: true
     random_crop: 32
     horizontal_flip: 0.5
-    color_jitter: [0.2, 0.2, 0.2, 0.1]   # 轻微颜色抖动
+    color_jitter: [0.2, 0.2, 0.2, 0.1]
 
 model:
   name: "ResNet18"
@@ -21,8 +21,10 @@ train:
   learning_rate: 0.001
   random_seed: 42
   device: "auto"
+  # V2.0: 启用混合精度训练
+  use_amp: true
   scheduler:
-    type: "cosine"          # 余弦退火，适合长时间训练
+    type: "cosine"
   early_stopping:
     enabled: true
     patience: 10
@@ -31,3 +33,6 @@ train:
 logging:
   level: "INFO"
   log_to_console: true
+  # V2.0: 启用 TensorBoard
+  tensorboard:
+    enabled: true

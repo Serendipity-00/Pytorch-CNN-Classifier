@@ -1,5 +1,5 @@
 # ========== 基础配置文件 ==========
-# V1.5 扩展：新增 数据增强、学习率调度、早停 相关配置
+# V2.0 扩展：新增 TensorBoard、混合精度训练 相关配置
 
 # -------- 数据配置 --------
 data:
@@ -8,12 +8,12 @@ data:
   num_classes: 10
   batch_size: 64
   num_workers: 0
-  # -------- V1.5 新增：数据增强 --------
+  # V1.5 新增：数据增强
   augment:
-    enabled: false          # 是否启用数据增强
-    random_crop: 32         # RandomCrop 大小（CIFAR-10 原生 32x32）
-    horizontal_flip: 0.5    # 随机水平翻转概率
-    color_jitter: null      # 可选: [brightness, contrast, saturation, hue]
+    enabled: false
+    random_crop: 32
+    horizontal_flip: 0.5
+    color_jitter: null
 
 # -------- 模型配置 --------
 model:
@@ -25,18 +25,24 @@ train:
   learning_rate: 0.001
   random_seed: 42
   device: "auto"
-  # -------- V1.5 新增：学习率调度 --------
+  # V2.0 新增：混合精度训练
+  use_amp: false
+  # V1.5 新增：学习率调度器
   scheduler:
-    type: "step"            # step / cosine / none
-    step_size: 10           # StepLR 的步长
-    gamma: 0.1              # StepLR 的衰减系数
-  # -------- V1.5 新增：早停 --------
+    type: "none"            # step / cosine / none
+    step_size: 10
+    gamma: 0.1
+  # V1.5 新增：早停
   early_stopping:
     enabled: false
-    patience: 5             # 验证集精度连续 N 轮不提升则停止
-    min_delta: 0.001        # 最小提升阈值
+    patience: 5
+    min_delta: 0.001
 
 # -------- 日志配置 --------
 logging:
   level: "INFO"
   log_to_console: true
+  # V2.0 新增：TensorBoard
+  tensorboard:
+    enabled: false
+    log_dir: null
